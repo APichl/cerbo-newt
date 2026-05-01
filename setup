@@ -36,11 +36,11 @@ download_newt_binary() {
     logMessage "newt: ermittle aktuelle GitHub-Version..."
     if command -v curl >/dev/null 2>&1; then
         version=$(curl -fsSL "$GITHUB_API_URL" 2>/dev/null \
-            | grep '"tag_name"' | head -1 \
+            | grep '"tag_name"' | head -n 1 \
             | sed 's/.*"tag_name": *"\([^"]*\)".*/\1/' | sed 's/^v//')
     else
         version=$(wget -qO- "$GITHUB_API_URL" 2>/dev/null \
-            | grep '"tag_name"' | head -1 \
+            | grep '"tag_name"' | head -n 1 \
             | sed 's/.*"tag_name": *"\([^"]*\)".*/\1/' | sed 's/^v//')
     fi
 

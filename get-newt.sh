@@ -46,7 +46,7 @@ get_latest_version() {
         exit 1
     fi
 
-    version=$(printf '%s' "$latest_info" | grep '"tag_name"' | head -1 | sed 's/.*"tag_name": *"\([^"]*\)".*/\1/')
+    version=$(printf '%s' "$latest_info" | grep '"tag_name"' | head -n 1 | sed 's/.*"tag_name": *"\([^"]*\)".*/\1/')
 
     if [ -z "$version" ]; then
         print_error "Could not parse version from GitHub API response"
