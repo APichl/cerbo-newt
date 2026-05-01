@@ -1,7 +1,7 @@
 // Newt Tunnel – Einstellungsseite für Venus OS Remote Console & Cerbo-Display
 // Eingebunden über PageSettingsGeneral.qml
 
-import QtQuick 1.1
+import QtQuick 2
 import com.victron.velib 1.0
 import "utils.js" as Utils
 

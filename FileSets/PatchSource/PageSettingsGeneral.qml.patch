@@ -1,0 +1,15 @@
+--- /Users/andreas/DEV/PICO/cerbo-newt/FileSets/PatchSource/PageSettingsGeneral.qml.orig	2026-05-01 14:01:46
++++ /Users/andreas/DEV/PICO/cerbo-newt/FileSets/PatchSource/PageSettingsGeneral.qml	2026-05-01 14:02:07
+@@ -345,6 +345,12 @@
+ 			description: qsTr("Remote support IP and port")
+ 			item.bind: "com.victronenergy.settings/Settings/System/RemoteSupportIpAndPort"
+ 			show: remoteSupportOnOff.item.value === 1
++		}
++
++		////// added for newt tunnel
++		MbSubMenu {
++			description: qsTr("Newt Tunnel")
++			subpage: Component { PageSettingsNewt {} }
+ 		}
+ 
+ 		MbOK {

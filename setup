@@ -2,59 +2,30 @@
 #
 # cerbo-newt Setup – SetupHelper kompatibel
 # https://github.com/kwindrem/SetupHelper
-#
-# Dieses Script quellt IncludeHelpers und überlässt dem Framework:
-#   – Dateiinstallation (QML, Patch)
-#   – Service-Management (daemontools)
-#   – D-Bus Settings
-#   – Versions-Tracking (/etc/venus/...)
-#   – Persistenz über Firmware-Updates
-#
-# Custom-Logik (nur hier, nicht im Framework):
-#   – newt Binary von GitHub laden
-#   – Dynamischen QML-Patch für aktuelle Venus-Version erzeugen
 
-# ── SetupHelper einbinden ─────────────────────────────────────────────────────
 source "/data/SetupHelper/HelperResources/IncludeHelpers"
-# pkgDir, pkgName, scriptAction, venusVersion etc. ab hier gesetzt
 
-# ── Konstanten ─────────────────────────────────────────────────────────────────
+# ── Konstanten ────────────────────────────────────────────────────────────────
 REPO="fosrl/newt"
 GITHUB_API_URL="https://api.github.com/repos/${REPO}/releases/latest"
 BINARY="${pkgDir}/newt"
 BINARY_VERSION_FILE="${pkgDir}/binaryVersion"
 CONFIG_DIR="/data/conf/newt"
-QML_DIR="/opt/victronenergy/gui/qml"
 
-# ── Hilfsfunktionen ───────────────────────────────────────────────────────────
-
-_http_get() {
-    if command -v curl >/dev/null 2>&1; then
-        curl -fsSL "$1"
-    else
-        wget -qO- "$1"
-    fi
-}
+# ── Binary-Download ───────────────────────────────────────────────────────────
 
 detect_arch() {
     case "$(uname -m)" in
-        aarch64|arm64) echo "linux_arm64"    ;;
-        armv7l)        echo "linux_arm32"    ;;
-        armv6l)        echo "linux_arm32v6"  ;;
-        x86_64)        echo "linux_amd64"    ;;
-        *)             echo "" ;;
+        aarch64|arm64) echo "linux_arm64"   ;;
+        armv7l)        echo "linux_arm32"   ;;
+        armv6l)        echo "linux_arm32v6" ;;
+        x86_64)        echo "linux_amd64"   ;;
+        *)             echo ""              ;;
     esac
 }
 
-get_latest_newt_version() {
-    _http_get "$GITHUB_API_URL" 2>/dev/null \
-        | grep '"tag_name"' | head -1 \
-        | sed 's/.*"tag_name": *"\([^"]*\)".*/\1/' \
-        | sed 's/^v//'
-}
-
 download_newt_binary() {
-    local version arch url tmp
+    local arch version url tmp
     arch=$(detect_arch)
     if [ -z "$arch" ]; then
         setInstallFailed $EXIT_INCOMPATIBLE_PLATFORM \
@@ -63,7 +34,16 @@ download_newt_binary() {
     fi
 
     logMessage "newt: ermittle aktuelle GitHub-Version..."
-    version=$(get_latest_newt_version)
+    if command -v curl >/dev/null 2>&1; then
+        version=$(curl -fsSL "$GITHUB_API_URL" 2>/dev/null \
+            | grep '"tag_name"' | head -1 \
+            | sed 's/.*"tag_name": *"\([^"]*\)".*/\1/' | sed 's/^v//')
+    else
+        version=$(wget -qO- "$GITHUB_API_URL" 2>/dev/null \
+            | grep '"tag_name"' | head -1 \
+            | sed 's/.*"tag_name": *"\([^"]*\)".*/\1/' | sed 's/^v//')
+    fi
+
     if [ -z "$version" ]; then
         setInstallFailed $EXIT_ERROR \
             "GitHub API nicht erreichbar – Internetverbindung prüfen"
@@ -72,126 +52,27 @@ download_newt_binary() {
 
     url="https://github.com/${REPO}/releases/download/${version}/newt_${arch}"
     tmp="/tmp/newt_dl"
+    logMessage "newt: lade v${version} (${arch})..."
 
-    logMessage "newt: lade v${version} (${arch}) von ${url}"
     if command -v curl >/dev/null 2>&1; then
-        curl -fsSL "$url" -o "$tmp" || { setInstallFailed $EXIT_ERROR "Download fehlgeschlagen"; return; }
+        curl -fsSL "$url" -o "$tmp" \
+            || { setInstallFailed $EXIT_ERROR "Download fehlgeschlagen: ${url}"; return; }
     else
-        wget -q "$url" -O "$tmp"   || { setInstallFailed $EXIT_ERROR "Download fehlgeschlagen"; return; }
+        wget -q "$url" -O "$tmp" \
+            || { setInstallFailed $EXIT_ERROR "Download fehlgeschlagen: ${url}"; return; }
     fi
 
     chmod +x "$tmp"
     mv "$tmp" "$BINARY"
     echo "$version" > "$BINARY_VERSION_FILE"
-    logMessage "newt v${version} installiert: ${BINARY}"
+    logMessage "newt v${version} installiert"
 }
 
-# Erzeugt zur Laufzeit den Patch für PageSettingsGeneral.qml der
-# aktuell installierten Venus-OS-Version und trägt ihn in fileListPatched ein.
-prepare_qml_patch() {
-    local sourceFile="${QML_DIR}/PageSettingsGeneral.qml"
-
-    if [ ! -f "$sourceFile" ]; then
-        logMessage "PageSettingsGeneral.qml nicht gefunden – GUI nicht installiert, überspringe Menüeintrag"
-        return
-    fi
-
-    # Zielverzeichnis für diese Venus-Version
-    local fileSetDir="${pkgDir}/FileSets/${venusVersion}"
-    local origFile="${fileSetDir}/PageSettingsGeneral.qml.orig"
-    local patchedFile="${fileSetDir}/PageSettingsGeneral.qml"
-    local patchFile="${fileSetDir}/PageSettingsGeneral.qml.patch"
-
-    mkdir -p "$fileSetDir"
-
-    # Bereits gepatchtes Original vorhanden → Patch gültig, nichts zu tun
-    if [ -f "$origFile" ] && [ -f "$patchFile" ]; then
-        logMessage "QML-Patch für Venus OS ${venusVersion} bereits vorhanden"
-    else
-        logMessage "Erzeuge QML-Patch für Venus OS ${venusVersion}..."
-
-        cp "$sourceFile" "$origFile"
-
-        python3 - "$origFile" "$patchedFile" << 'PYEOF'
-import sys, re
-
-src  = sys.argv[1]
-dest = sys.argv[2]
-
-entry = """\
-        MbSubMenu {
-            description: qsTr("Newt Tunnel")
-            subpage: Component { PageSettingsNewt {} }
-        }\n"""
-
-with open(src) as f:
-    content = f.read()
-
-if 'PageSettingsNewt' in content:
-    # Bereits eingetragen (manuell?) – unverändert übernehmen
-    with open(dest, 'w') as f:
-        f.write(content)
-    print("QML bereits gepatcht – unveraendert kopiert")
-    sys.exit(0)
-
-inserted = False
-# Strategie 1: nach "Remote support" MbSubMenu einfügen
-for anchor in ['PageSettingsRemoteSupport', 'PageSettingsNetworking']:
-    pattern = r'([ \t]*MbSubMenu\b[^\{]*\{(?:[^{}]|\{[^{}]*\})*?' + re.escape(anchor) + r'[^\}]*?\})'
-    m = re.search(pattern, content, re.DOTALL)
-    if m:
-        pos = m.end()
-        content = content[:pos] + '\n\n' + entry + content[pos:]
-        inserted = True
-        print(f"Eintrag eingefuegt nach: {anchor}")
-        break
-
-if not inserted:
-    # Fallback: vor letztem } der Datei
-    pos = content.rfind('\n}')
-    if pos >= 0:
-        content = content[:pos] + '\n\n' + entry + content[pos:]
-        inserted = True
-        print("Eintrag am Dateiende eingefuegt (Fallback)")
-
-if not inserted:
-    print("FEHLER: Anker nicht gefunden", file=sys.stderr)
-    sys.exit(1)
-
-with open(dest, 'w') as f:
-    f.write(content)
-PYEOF
-
-        if [ $? -ne 0 ]; then
-            logMessage "WARNUNG: QML-Patch konnte nicht erzeugt werden – Menüeintrag fehlt"
-            rm -f "$origFile" "$patchedFile"
-            return
-        fi
-
-        # Unified-Diff als .patch Datei für SetupHelper
-        diff -u "$origFile" "$patchedFile" > "$patchFile" || true
-        logMessage "QML-Patch erzeugt: ${patchFile}"
-    fi
-
-    # fileListPatched aktualisieren (SetupHelper liest diese Datei bei endScript)
-    local patchList="${pkgDir}/FileSets/fileListPatched"
-    # Kommentarzeile entfernen und echten Pfad eintragen (idempotent)
-    if ! grep -q "^${sourceFile}" "$patchList" 2>/dev/null; then
-        # Kommentare entfernen, echten Pfad anhängen
-        grep -v '^#' "$patchList" > "${patchList}.tmp" 2>/dev/null || true
-        echo "$sourceFile" >> "${patchList}.tmp"
-        mv "${patchList}.tmp" "$patchList"
-        logMessage "fileListPatched: ${sourceFile} eingetragen"
-    fi
-}
-
-# Standardkonfiguration anlegen (nur beim ersten Mal, nicht überschreiben)
 create_default_config() {
     [ -f "${CONFIG_DIR}/newt.conf" ] && return
     mkdir -p "$CONFIG_DIR"
     cat > "${CONFIG_DIR}/newt.conf" << 'EOF'
 # newt Konfiguration – wird von newt-control.py aus D-Bus-Einstellungen befüllt.
-# Felder können auch direkt hier gesetzt werden (ohne GUI).
 NEWT_ENDPOINT=""
 NEWT_ID=""
 NEWT_SECRET=""
@@ -200,7 +81,7 @@ EOF
     logMessage "Standardkonfiguration angelegt: ${CONFIG_DIR}/newt.conf"
 }
 
-# ── Installations- / Deinstallationslogik ─────────────────────────────────────
+# ── Aktionslogik ──────────────────────────────────────────────────────────────
 
 if [ "$scriptAction" == 'NONE' ]; then
     standardActionPrompt
@@ -209,15 +90,13 @@ fi
 if [ "$scriptAction" == 'INSTALL' ]; then
     download_newt_binary
     if ! $installFailed; then
-        prepare_qml_patch
-    fi
-    if ! $installFailed; then
         create_default_config
     fi
 fi
 
-# Framework übernimmt ab hier:
-#   INSTALL_FILES   → fileListVersionIndependent + fileListPatched
+# SetupHelper übernimmt:
+#   INSTALL_FILES    → fileListVersionIndependent (PageSettingsNewt.qml)
+#                    + fileListPatched (PageSettingsGeneral.qml via PatchSource/)
 #   INSTALL_SERVICES → services/newt/ + services/newt-control/
 #   ADD_DBUS_SETTINGS → DbusSettingsList
 endScript 'INSTALL_FILES' 'INSTALL_SERVICES' 'ADD_DBUS_SETTINGS'
