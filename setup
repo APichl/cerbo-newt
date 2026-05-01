@@ -1,0 +1,435 @@
+#!/bin/bash
+#
+# Setup script für newt auf Cerbo GX / Venus OS
+# Inspiriert von TailscaleGX (https://github.com/kwindrem/TailscaleGX)
+#
+# Verwendung:
+#   ./setup install     – newt + Konfig-Menü installieren
+#   ./setup uninstall   – alles entfernen
+#   ./setup update      – Binary aktualisieren
+#   ./setup status      – Status anzeigen
+#   ./setup (kein Arg)  – interaktives Menü
+
+set -e
+
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+INSTALL_DIR="/data/newt"
+CONFIG_DIR="/data/conf/newt"
+QML_DIR="/opt/victronenergy/gui/qml"
+SERVICE_LINK_NEWT="/service/newt"
+SERVICE_LINK_CTRL="/service/newt-control"
+RC_LOCAL="/data/rc.local"
+REPO="fosrl/newt"
+GITHUB_API_URL="https://api.github.com/repos/${REPO}/releases/latest"
+
+# ── Farben ──────────────────────────────────────────────────────────────────
+RED='\033[0;31m'; GREEN='\033[0;32m'; YELLOW='\033[1;33m'; NC='\033[0m'
+info()  { printf '%b[INFO]%b  %s\n' "$GREEN"  "$NC" "$1"; }
+warn()  { printf '%b[WARN]%b  %s\n' "$YELLOW" "$NC" "$1"; }
+error() { printf '%b[ERROR]%b %s\n' "$RED"    "$NC" "$1"; }
+
+# ── Venus OS prüfen ──────────────────────────────────────────────────────────
+check_venus_os() {
+    if [ ! -f /etc/venus/machine ]; then
+        warn "Kein Venus OS erkannt. Installation trotzdem fortfahren? (j/N)"
+        read -r answer
+        [ "$answer" = "j" ] || [ "$answer" = "J" ] || { error "Abgebrochen."; exit 1; }
+    fi
+}
+
+# ── Architektur erkennen ──────────────────────────────────────────────────────
+detect_arch() {
+    case "$(uname -m)" in
+        aarch64|arm64) echo "linux_arm64" ;;
+        armv7l)        echo "linux_arm32" ;;
+        armv6l)        echo "linux_arm32v6" ;;
+        x86_64)        echo "linux_amd64" ;;
+        *)
+            error "Nicht unterstützte Architektur: $(uname -m)"
+            exit 1
+            ;;
+    esac
+}
+
+# ── Aktuelle Version von GitHub holen ────────────────────────────────────────
+get_latest_version() {
+    local info
+    if command -v curl >/dev/null 2>&1; then
+        info=$(curl -fsSL "$GITHUB_API_URL" 2>/dev/null)
+    elif command -v wget >/dev/null 2>&1; then
+        info=$(wget -qO- "$GITHUB_API_URL" 2>/dev/null)
+    else
+        error "Weder curl noch wget verfügbar."
+        exit 1
+    fi
+    printf '%s' "$info" | grep '"tag_name"' | head -1 \
+        | sed 's/.*"tag_name": *"\([^"]*\)".*/\1/' | sed 's/^v//'
+}
+
+# ── Binary herunterladen ──────────────────────────────────────────────────────
+download_binary() {
+    local version="$1" arch="$2"
+    local url="https://github.com/${REPO}/releases/download/${version}/newt_${arch}"
+    local tmp="/tmp/newt_new"
+
+    info "Lade newt v${version} (${arch}) herunter..."
+    if command -v curl >/dev/null 2>&1; then
+        curl -fsSL "$url" -o "$tmp"
+    else
+        wget -q "$url" -O "$tmp"
+    fi
+    chmod +x "$tmp"
+    echo "$tmp"
+}
+
+# ── Erstkonfiguration anlegen ─────────────────────────────────────────────────
+create_config() {
+    if [ -f "${CONFIG_DIR}/newt.conf" ]; then
+        info "Konfiguration bereits vorhanden: ${CONFIG_DIR}/newt.conf"
+        return
+    fi
+    mkdir -p "$CONFIG_DIR"
+    cat > "${CONFIG_DIR}/newt.conf" << 'EOF'
+# newt Konfiguration – wird von newt-control.py aus D-Bus-Einstellungen befüllt.
+# Felder können alternativ auch direkt hier gesetzt werden (ohne GUI).
+NEWT_ENDPOINT=""
+NEWT_ID=""
+NEWT_SECRET=""
+EOF
+    chmod 600 "${CONFIG_DIR}/newt.conf"
+    warn "Konfiguration angelegt: ${CONFIG_DIR}/newt.conf"
+}
+
+# ── QML-Menü installieren ─────────────────────────────────────────────────────
+install_qml() {
+    if [ ! -d "$QML_DIR" ]; then
+        warn "QML-Verzeichnis nicht gefunden: ${QML_DIR}  (kein GUI installiert?)"
+        return
+    fi
+
+    # Einstellungsseite kopieren
+    cp "${SCRIPT_DIR}/FileSets/VersionIndependent/PageSettingsNewt.qml" "${QML_DIR}/"
+    info "PageSettingsNewt.qml installiert."
+
+    # Menüeintrag in PageSettingsGeneral.qml einfügen
+    local target="${QML_DIR}/PageSettingsGeneral.qml"
+    if [ ! -f "$target" ]; then
+        warn "PageSettingsGeneral.qml nicht gefunden – Menüeintrag wird übersprungen."
+        return
+    fi
+
+    if grep -q "PageSettingsNewt" "$target"; then
+        info "Menüeintrag bereits vorhanden."
+        return
+    fi
+
+    cp "$target" "${target}.bak-newt"
+    info "Backup angelegt: ${target}.bak-newt"
+
+    python3 << PYEOF
+import sys, re
+
+target = '${target}'
+entry  = '''\
+        MbSubMenu {
+            description: qsTr("Newt Tunnel")
+            subpage: Component { PageSettingsNewt {} }
+        }
+'''
+
+with open(target) as f:
+    content = f.read()
+
+# Anker: direkt vor dem schliessenden } des VisibleItemModel
+# Strategie 1: nach dem letzten bekannten MbSubMenu-Block einfügen
+anchors = [
+    'PageSettingsRemoteSupport',
+    'PageSettingsNetworking',
+]
+inserted = False
+for anchor in anchors:
+    pattern = r'([ \\t]*MbSubMenu\\s*\\{[^}]*?' + re.escape(anchor) + r'[^}]*?\\})'
+    m = re.search(pattern, content, re.DOTALL)
+    if m:
+        pos = m.end()
+        content = content[:pos] + '\\n\\n' + entry + content[pos:]
+        inserted = True
+        print('Menüeintrag eingefügt nach:', anchor)
+        break
+
+if not inserted:
+    # Fallback: vor dem letzten '}' der Datei
+    pos = content.rfind('    }\n}')
+    if pos >= 0:
+        content = content[:pos] + entry + '\\n    }\\n}'
+        inserted = True
+        print('Menüeintrag am Ende eingefügt (Fallback).')
+
+if inserted:
+    with open(target, 'w') as f:
+        f.write(content)
+else:
+    print('WARNUNG: Anker nicht gefunden – Menüeintrag konnte nicht eingefügt werden.')
+    print('Bitte manuell in', target, 'eintragen.')
+    sys.exit(1)
+PYEOF
+
+    info "GUI neu starten, um Menü zu aktivieren..."
+    svc -t /service/gui 2>/dev/null || killall gui 2>/dev/null || true
+}
+
+# ── QML-Menü entfernen ─────────────────────────────────────────────────────────
+uninstall_qml() {
+    local target="${QML_DIR}/PageSettingsGeneral.qml"
+
+    rm -f "${QML_DIR}/PageSettingsNewt.qml"
+    info "PageSettingsNewt.qml entfernt."
+
+    # Backup wiederherstellen, falls vorhanden
+    if [ -f "${target}.bak-newt" ]; then
+        mv "${target}.bak-newt" "$target"
+        info "PageSettingsGeneral.qml aus Backup wiederhergestellt."
+        svc -t /service/gui 2>/dev/null || killall gui 2>/dev/null || true
+    elif [ -f "$target" ] && grep -q "PageSettingsNewt" "$target"; then
+        python3 -c "
+import re
+target = '${target}'
+with open(target) as f:
+    content = f.read()
+content = re.sub(r'[ \t]*MbSubMenu\s*\{[^}]*?PageSettingsNewt[^}]*?\}\s*\n?', '', content, flags=re.DOTALL)
+with open(target, 'w') as f:
+    f.write(content)
+print('Menüeintrag aus PageSettingsGeneral.qml entfernt.')
+"
+        svc -t /service/gui 2>/dev/null || killall gui 2>/dev/null || true
+    fi
+}
+
+# ── Control-Daemon installieren ───────────────────────────────────────────────
+install_control_daemon() {
+    cp "${SCRIPT_DIR}/newt-control.py" "${INSTALL_DIR}/newt-control.py"
+    chmod +x "${INSTALL_DIR}/newt-control.py"
+
+    if [ -d "${SCRIPT_DIR}/services/newt-control" ]; then
+        cp -r "${SCRIPT_DIR}/services/newt-control" "${INSTALL_DIR}/service-control"
+        chmod +x "${INSTALL_DIR}/service-control/run" 2>/dev/null || true
+        chmod +x "${INSTALL_DIR}/service-control/log/run" 2>/dev/null || true
+    fi
+
+    if [ ! -L "$SERVICE_LINK_CTRL" ]; then
+        ln -sf "${INSTALL_DIR}/service-control" "$SERVICE_LINK_CTRL"
+        info "newt-control Service aktiviert."
+    fi
+}
+
+# ── rc.local Persistenz-Hook ──────────────────────────────────────────────────
+install_rc_local_hook() {
+    local block
+    block=$(cat << 'HOOK'
+# newt service links
+[ -d "/data/newt/service" ]         && ln -sf "/data/newt/service"         "/service/newt"         2>/dev/null || true
+[ -d "/data/newt/service-control" ] && ln -sf "/data/newt/service-control" "/service/newt-control" 2>/dev/null || true
+HOOK
+)
+    if [ ! -f "$RC_LOCAL" ]; then
+        printf '#!/bin/sh\n%s\n' "$block" > "$RC_LOCAL"
+        chmod +x "$RC_LOCAL"
+    elif ! grep -q "newt service links" "$RC_LOCAL" 2>/dev/null; then
+        printf '\n%s\n' "$block" >> "$RC_LOCAL"
+        info "rc.local Persistenz-Hook eingetragen."
+    fi
+}
+
+remove_rc_local_hook() {
+    if grep -q "newt service links" "$RC_LOCAL" 2>/dev/null; then
+        sed -i '/# newt service links/,+2d' "$RC_LOCAL"
+        info "rc.local Persistenz-Hook entfernt."
+    fi
+}
+
+# ── Service start/stop ─────────────────────────────────────────────────────────
+start_services() {
+    for link dir in \
+        "$SERVICE_LINK_NEWT"  "${INSTALL_DIR}/service" \
+        "$SERVICE_LINK_CTRL"  "${INSTALL_DIR}/service-control"
+    do
+        : # Paare iterieren (Bash-Trick: zwei Variablen pro Iteration)
+    done
+    # Beide Services aktivieren / neu starten
+    for pair in \
+        "${SERVICE_LINK_NEWT}:${INSTALL_DIR}/service" \
+        "${SERVICE_LINK_CTRL}:${INSTALL_DIR}/service-control"
+    do
+        local lnk="${pair%%:*}"
+        local dir="${pair##*:}"
+        if [ -L "$lnk" ] || [ -d "$lnk" ]; then
+            svc -t "$lnk" 2>/dev/null || true
+        elif [ -d "$dir" ]; then
+            ln -sf "$dir" "$lnk"
+            info "Service aktiviert: $lnk"
+        fi
+    done
+}
+
+stop_services() {
+    for lnk in "$SERVICE_LINK_NEWT" "$SERVICE_LINK_CTRL"; do
+        if [ -L "$lnk" ] || [ -d "$lnk" ]; then
+            svc -d "$lnk" 2>/dev/null || true
+            rm -f "$lnk"
+            info "Service gestoppt: $lnk"
+        fi
+    done
+}
+
+# ── INSTALL ───────────────────────────────────────────────────────────────────
+do_install() {
+    info "=== newt Installation ==="
+    check_venus_os
+
+    local arch version
+    arch=$(detect_arch)
+    info "Architektur: ${arch}"
+
+    version=$(get_latest_version)
+    [ -n "$version" ] || { error "Version konnte nicht ermittelt werden."; exit 1; }
+    info "newt Version: v${version}"
+
+    mkdir -p "$INSTALL_DIR"
+
+    local tmp_bin
+    tmp_bin=$(download_binary "$version" "$arch")
+    mv "$tmp_bin" "${INSTALL_DIR}/newt"
+    echo "$version" > "${INSTALL_DIR}/version"
+    info "Binary: ${INSTALL_DIR}/newt"
+
+    # Service-Skripte aus Repo kopieren
+    if [ -d "${SCRIPT_DIR}/services/newt" ]; then
+        cp -r "${SCRIPT_DIR}/services/newt" "${INSTALL_DIR}/service"
+        chmod +x "${INSTALL_DIR}/service/run" 2>/dev/null || true
+        chmod +x "${INSTALL_DIR}/service/log/run" 2>/dev/null || true
+    else
+        error "Service-Skripte fehlen: ${SCRIPT_DIR}/services/newt"
+        exit 1
+    fi
+
+    create_config
+    install_control_daemon
+    install_qml
+    install_rc_local_hook
+    start_services
+
+    info "=== Installation abgeschlossen ==="
+    info "Binary:         ${INSTALL_DIR}/newt  (v${version})"
+    info "Konfiguration:  ${CONFIG_DIR}/newt.conf"
+    info "GUI-Menü:       Einstellungen → Allgemein → Newt Tunnel"
+    warn "Pangolin-Zugangsdaten im Cerbo-Menü oder in ${CONFIG_DIR}/newt.conf eintragen!"
+}
+
+# ── UNINSTALL ─────────────────────────────────────────────────────────────────
+do_uninstall() {
+    info "=== newt Deinstallation ==="
+    stop_services
+    uninstall_qml
+    remove_rc_local_hook
+
+    rm -rf "$INSTALL_DIR"
+    info "Installationsverzeichnis entfernt: ${INSTALL_DIR}"
+    info "Konfiguration bleibt erhalten: ${CONFIG_DIR}"
+    info "Zum vollständigen Entfernen: rm -rf ${CONFIG_DIR}"
+    info "=== Deinstallation abgeschlossen ==="
+}
+
+# ── UPDATE ────────────────────────────────────────────────────────────────────
+do_update() {
+    info "=== newt Update ==="
+
+    if [ ! -f "${INSTALL_DIR}/newt" ]; then
+        error "newt ist nicht installiert. Bitte zuerst 'setup install' ausführen."
+        exit 1
+    fi
+
+    local arch version current_version
+    arch=$(detect_arch)
+    version=$(get_latest_version)
+    current_version=$(cat "${INSTALL_DIR}/version" 2>/dev/null || echo "unbekannt")
+
+    info "Installiert:  ${current_version}"
+    info "Verfügbar:    v${version}"
+
+    if [ "$current_version" = "$version" ]; then
+        info "newt ist bereits aktuell."
+    else
+        local tmp_bin
+        tmp_bin=$(download_binary "$version" "$arch")
+        mv "$tmp_bin" "${INSTALL_DIR}/newt"
+        echo "$version" > "${INSTALL_DIR}/version"
+        info "Binary aktualisiert auf v${version}."
+    fi
+
+    # Control-Daemon immer aktualisieren
+    cp "${SCRIPT_DIR}/newt-control.py" "${INSTALL_DIR}/newt-control.py"
+    chmod +x "${INSTALL_DIR}/newt-control.py"
+    info "newt-control.py aktualisiert."
+
+    start_services
+    info "=== Update abgeschlossen ==="
+}
+
+# ── STATUS ────────────────────────────────────────────────────────────────────
+do_status() {
+    echo ""
+    echo "=== newt Status ==="
+    echo "Binary:         $([ -f "${INSTALL_DIR}/newt" ] \
+        && echo "installiert (v$(cat "${INSTALL_DIR}/version" 2>/dev/null || echo '?'))" \
+        || echo "nicht installiert")"
+    echo "Konfiguration:  $([ -f "${CONFIG_DIR}/newt.conf" ] && echo "vorhanden" || echo "fehlt")"
+    echo "QML-Menü:       $([ -f "${QML_DIR}/PageSettingsNewt.qml" ] && echo "installiert" || echo "nicht installiert")"
+    echo "Service newt:   $([ -L "$SERVICE_LINK_NEWT" ] \
+        && svstat "$SERVICE_LINK_NEWT" 2>/dev/null || echo "nicht aktiv")"
+    echo "Service ctrl:   $([ -L "$SERVICE_LINK_CTRL" ] \
+        && svstat "$SERVICE_LINK_CTRL" 2>/dev/null || echo "nicht aktiv")"
+    # D-Bus Status auslesen (falls dbus-send verfügbar)
+    if command -v dbus-send >/dev/null 2>&1; then
+        echo "D-Bus Status:   $(dbus-send --system --print-reply \
+            --dest=com.victronenergy.newt /StatusText \
+            com.victronenergy.BusItem.GetValue 2>/dev/null \
+            | grep -o '"[^"]*"' | tail -1 || echo "nicht erreichbar")"
+    fi
+    echo ""
+}
+
+# ── Interaktives Menü ─────────────────────────────────────────────────────────
+interactive_prompt() {
+    echo ""
+    echo "=== newt Setup für Cerbo GX ==="
+    echo "  i) Installieren  (newt + D-Bus Daemon + GUI-Menü)"
+    echo "  u) Deinstallieren"
+    echo "  g) Aktualisieren"
+    echo "  s) Status anzeigen"
+    echo "  q) Beenden"
+    echo ""
+    printf "Auswahl: "
+    read -r choice
+    case "$choice" in
+        i) do_install ;;
+        u) do_uninstall ;;
+        g) do_update ;;
+        s) do_status ;;
+        q) exit 0 ;;
+        *) error "Ungültige Auswahl: $choice"; exit 1 ;;
+    esac
+}
+
+# ── Einstiegspunkt ────────────────────────────────────────────────────────────
+case "${1:-}" in
+    install)   do_install ;;
+    uninstall) do_uninstall ;;
+    update)    do_update ;;
+    status)    do_status ;;
+    "")        interactive_prompt ;;
+    *)
+        error "Unbekannter Befehl: $1"
+        echo "Verwendung: $0 {install|uninstall|update|status}"
+        exit 1
+        ;;
+esac

@@ -1,0 +1,27 @@
+#!/bin/sh
+# daemontools run-Skript für newt
+exec 2>&1
+
+CONFIG="/data/conf/newt/newt.conf"
+BINARY="/data/newt/newt"
+
+if [ ! -f "$CONFIG" ]; then
+    echo "[newt] Konfiguration fehlt: $CONFIG"
+    sleep 10
+    exit 1
+fi
+
+# Konfiguration einlesen
+. "$CONFIG"
+
+if [ -z "$NEWT_ENDPOINT" ] || [ -z "$NEWT_ID" ] || [ -z "$NEWT_SECRET" ]; then
+    echo "[newt] NEWT_ENDPOINT, NEWT_ID oder NEWT_SECRET nicht gesetzt in $CONFIG"
+    sleep 30
+    exit 1
+fi
+
+echo "[newt] Starte newt → Endpunkt: $NEWT_ENDPOINT  ID: $NEWT_ID"
+exec "$BINARY" \
+    --endpoint "$NEWT_ENDPOINT" \
+    --id       "$NEWT_ID"       \
+    --secret   "$NEWT_SECRET"
