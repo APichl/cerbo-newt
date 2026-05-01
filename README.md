@@ -34,30 +34,41 @@ cerbo-newt/
 └── README.md
 ```
 
+## Voraussetzungen
+
+- [SetupHelper](https://github.com/kwindrem/SetupHelper) muss auf dem Cerbo GX installiert sein.
+  SetupHelper übernimmt Persistenz, Service-Management und automatische Updates nach Firmware-Upgrades.
+
 ## Installation
 
-### 1. Dateien auf den Cerbo GX übertragen
+> Kein `git` auf Venus OS – Installation via `wget` + ZIP.
 
-```bash
-scp -r cerbo-newt/ root@<cerbo-ip>:/data/
-```
-
-### 2. Setup ausführen
+### 1. SetupHelper installieren (einmalig, falls noch nicht vorhanden)
 
 ```bash
 ssh root@<cerbo-ip>
-cd /data/cerbo-newt
-chmod +x setup
-./setup install
+wget -qO /tmp/SetupHelper.zip \
+  https://github.com/kwindrem/SetupHelper/archive/refs/heads/latest.zip
+unzip -q /tmp/SetupHelper.zip -d /data/
+mv /data/SetupHelper-latest /data/SetupHelper
+/data/SetupHelper/setup
+```
+
+### 2. cerbo-newt herunterladen und installieren
+
+```bash
+wget -qO /tmp/cerbo-newt.zip \
+  https://github.com/apichl/cerbo-newt/archive/refs/heads/main.zip
+unzip -q /tmp/cerbo-newt.zip -d /data/
+mv /data/cerbo-newt-main /data/cerbo-newt
+/data/cerbo-newt/setup
 ```
 
 Das Script:
 - Erkennt die ARM-Architektur automatisch
 - Lädt die aktuelle newt-Binary von GitHub herunter
-- Installiert den daemontools-Service für newt und den Python D-Bus Daemon
-- Fügt `PageSettingsNewt.qml` in die Venus OS GUI ein (Einstellungen → Allgemein → Newt Tunnel)
-- Legt die Konfigurationsdatei an
-- Sorgt für Persistenz über Firmware-Updates (via `/data/rc.local`)
+- Erzeugt einen versionsspezifischen QML-Patch für `PageSettingsGeneral.qml`
+- Überlässt SetupHelper: Dateiinstallation, Service-Start, D-Bus-Settings, Persistenz
 
 ### 3. Konfiguration über das Cerbo-Menü
 
@@ -84,11 +95,11 @@ svc -t /service/newt-control
 ## Verwaltung
 
 ```bash
-./setup status       # Status anzeigen
-./setup update       # Binary aktualisieren
-./setup uninstall    # Deinstallieren
-./setup              # Interaktives Menü
+/data/cerbo-newt/setup    # Interaktives Menü (install / uninstall)
 ```
+
+Updates werden automatisch vom SetupHelper PackageManager verwaltet,
+sobald das Paket über `gitHubInfo` registriert ist.
 
 ### Services direkt steuern
 
@@ -110,9 +121,10 @@ tail -f /var/log/newt-control/current
 
 | Pfad | Inhalt |
 |------|--------|
-| `/data/newt/newt` | Binary |
-| `/data/newt/newt-control.py` | Python D-Bus Daemon |
-| `/data/newt/version` | Installierte Version |
+| `/data/cerbo-newt/newt` | Binary |
+| `/data/cerbo-newt/newt-control.py` | Python D-Bus Daemon |
+| `/data/cerbo-newt/version` | Paketversion (SetupHelper) |
+| `/data/cerbo-newt/binaryVersion` | Installierte newt-Binary-Version |
 | `/data/conf/newt/newt.conf` | Konfiguration (persistent) |
 | `/service/newt` | Symlink – newt Tunnel-Prozess |
 | `/service/newt-control` | Symlink – D-Bus Daemon |
@@ -136,6 +148,6 @@ Der Daemon registriert folgende D-Bus Pfade:
 
 ## Persistenz über Firmware-Updates
 
-Venus OS überschreibt bei Updates Teile des Dateisystems. Alles unter `/data/` bleibt erhalten.
-Das Setup-Script trägt einen Hook in `/data/rc.local` ein, der nach jedem Boot den Service-Symlink
-in `/service/newt` neu anlegt.
+SetupHelper erkennt nach einem Firmware-Update automatisch, dass die installierten Dateien
+(QML-Patch, Services) fehlen, und führt das Setup erneut aus. Konfiguration und Binary bleiben
+unter `/data/cerbo-newt/` und `/data/conf/newt/` erhalten und werden nicht überschrieben.

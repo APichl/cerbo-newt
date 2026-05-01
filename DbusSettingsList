@@ -1,0 +1,4 @@
+{"path":"/Settings/Services/Newt/Enabled",  "default":0, "min":0, "max":1}
+{"path":"/Settings/Services/Newt/Endpoint", "default":""}
+{"path":"/Settings/Services/Newt/Id",       "default":""}
+{"path":"/Settings/Services/Newt/Secret",   "default":""}

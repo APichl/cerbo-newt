@@ -3,7 +3,7 @@
 exec 2>&1
 
 CONFIG="/data/conf/newt/newt.conf"
-BINARY="/data/newt/newt"
+BINARY="/data/cerbo-newt/newt"
 
 if [ ! -f "$CONFIG" ]; then
     echo "[newt] Konfiguration fehlt: $CONFIG"
@@ -11,16 +11,15 @@ if [ ! -f "$CONFIG" ]; then
     exit 1
 fi
 
-# Konfiguration einlesen
 . "$CONFIG"
 
 if [ -z "$NEWT_ENDPOINT" ] || [ -z "$NEWT_ID" ] || [ -z "$NEWT_SECRET" ]; then
-    echo "[newt] NEWT_ENDPOINT, NEWT_ID oder NEWT_SECRET nicht gesetzt in $CONFIG"
+    echo "[newt] NEWT_ENDPOINT, NEWT_ID oder NEWT_SECRET nicht gesetzt"
     sleep 30
     exit 1
 fi
 
-echo "[newt] Starte newt → Endpunkt: $NEWT_ENDPOINT  ID: $NEWT_ID"
+echo "[newt] Starte → Endpunkt: $NEWT_ENDPOINT  ID: $NEWT_ID"
 exec "$BINARY" \
     --endpoint "$NEWT_ENDPOINT" \
     --id       "$NEWT_ID"       \

@@ -1,4 +1,4 @@
 #!/bin/sh
 # daemontools run-Skript für newt-control (Python D-Bus Daemon)
 exec 2>&1
-exec python3 /data/newt/newt-control.py
+exec python3 /data/cerbo-newt/newt-control.py

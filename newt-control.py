@@ -34,9 +34,9 @@ logging.basicConfig(
 )
 log = logging.getLogger('newt-control')
 
-CONFIG_FILE  = '/data/conf/newt/newt.conf'
-SERVICE_DIR  = '/service/newt'
-VERSION_FILE = '/data/newt/version'
+CONFIG_FILE   = '/data/conf/newt/newt.conf'
+SERVICE_DIR   = '/service/newt'
+VERSION_FILE  = '/data/cerbo-newt/binaryVersion'
 
 # Zustandswerte (werden in D-Bus /State und im QML-Menü angezeigt)
 STATE_DISABLED   = 0
