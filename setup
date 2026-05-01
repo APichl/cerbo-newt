@@ -55,10 +55,10 @@ download_newt_binary() {
     logMessage "newt: lade v${version} (${arch})..."
 
     if command -v curl >/dev/null 2>&1; then
-        curl -fsSL --connect-timeout 15 --max-time 120 "$url" -o "$tmp" \
+        curl -fsSL --connect-timeout 15 --max-time 600 "$url" -o "$tmp" \
             || { setInstallFailed $EXIT_ERROR "Download fehlgeschlagen: ${url}"; return; }
     else
-        wget -q --timeout=120 "$url" -O "$tmp" \
+        wget -q --timeout=600 "$url" -O "$tmp" \
             || { setInstallFailed $EXIT_ERROR "Download fehlgeschlagen: ${url}"; return; }
     fi
 
