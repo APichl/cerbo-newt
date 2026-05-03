@@ -1,49 +1,53 @@
 # Cerbo-Newt
 
-Dieses Projekt installiert den [newt](https://github.com/fosrl/newt) Tunnel-Client auf einem Victron Cerbo GX (Venus OS).
+Installs the [newt](https://github.com/fosrl/newt) tunnel client on a Victron Cerbo GX (Venus OS).
 
-newt ist der Tunneling-Endpunkt für [Pangolin](https://github.com/fosrl/pangolin) und ermöglicht den Zugriff auf Dienste im Bootsnetzwerk über das Internet.
+newt is the tunneling endpoint for [Pangolin](https://github.com/fosrl/pangolin) and provides remote access to services on your boat network over the internet.
 
-> **Experimentell** – Nur verwenden, wenn du in der Lage bist, deinen Cerbo GX oder Venus OS wiederherzustellen!
+> **Experimental** – Only use this if you are able to recover your Cerbo GX or Venus OS if something goes wrong!
 
 ---
 
-## Voraussetzungen
+## Requirements
 
-- Cerbo GX mit Venus OS (SSH-Zugang erforderlich)
-- Pangolin-Server mit eingerichtetem Tunnel (liefert Endpoint, ID und Secret)
-- Internetverbindung auf dem Cerbo GX
+- Cerbo GX running Venus OS (SSH access required)
+- Pangolin server with a configured tunnel (provides Endpoint, ID and Secret)
+- Internet connection on the Cerbo GX
+- [SetupHelper](https://github.com/kwindrem/SetupHelper) installed on the Cerbo GX —
+  handles persistence, service management and automatic reinstall after firmware updates
 
-## Projektstruktur
+## Project Structure
 
 ```
 cerbo-newt/
-├── setup                              # Installationsscript (install/uninstall/update/status)
-├── newt-control.py                    # Python D-Bus Daemon (liest/schreibt Einstellungen, steuert Service)
-├── get-newt.sh                        # Originales newt-Downloadscript (Referenz)
+├── setup                              # Install/uninstall script (SetupHelper compatible)
+├── newt-control.py                    # Python D-Bus daemon (reads/writes settings, controls service)
+├── get-newt.sh                        # Upstream newt download script (reference only)
 ├── FileSets/
+│   ├── PatchSource/
+│   │   ├── PageSettingsGeneral.qml        # Patched version with Newt menu entry
+│   │   ├── PageSettingsGeneral.qml.orig   # Original stock file
+│   │   └── PageSettingsGeneral.qml.patch  # Unified diff applied by SetupHelper
 │   └── VersionIndependent/
-│       └── PageSettingsNewt.qml       # Konfig-Menüseite für Venus OS GUI
+│       └── PageSettingsNewt.qml       # Settings page for Venus OS GUI
 ├── services/
 │   ├── newt/
-│   │   ├── run                        # daemontools: newt Tunnel-Prozess
+│   │   ├── run                        # daemontools: newt tunnel process
 │   │   └── log/run
 │   └── newt-control/
-│       ├── run                        # daemontools: Python D-Bus Daemon
+│       ├── run                        # daemontools: Python D-Bus daemon
 │       └── log/run
+├── DbusSettingsList                   # D-Bus settings registered by SetupHelper
+├── gitHubInfo                         # GitHub user:branch for PackageManager auto-updates
+├── version                            # Package version
 └── README.md
 ```
 
-## Voraussetzungen
-
-- [SetupHelper](https://github.com/kwindrem/SetupHelper) muss auf dem Cerbo GX installiert sein.
-  SetupHelper übernimmt Persistenz, Service-Management und automatische Updates nach Firmware-Upgrades.
-
 ## Installation
 
-> Kein `git` auf Venus OS – Installation via `wget` + ZIP.
+> Venus OS has no `git` — install via `wget` + ZIP.
 
-### 1. SetupHelper installieren (einmalig, falls noch nicht vorhanden)
+### 1. Install SetupHelper (once, if not already present)
 
 ```bash
 ssh root@<cerbo-ip>
@@ -54,7 +58,7 @@ mv /data/SetupHelper-latest /data/SetupHelper
 /data/SetupHelper/setup
 ```
 
-### 2. cerbo-newt herunterladen und installieren
+### 2. Download and install cerbo-newt
 
 ```bash
 wget -qO /tmp/cerbo-newt.zip \
@@ -64,90 +68,84 @@ mv /data/cerbo-newt-main /data/cerbo-newt
 /data/cerbo-newt/setup
 ```
 
-Das Script:
-- Erkennt die ARM-Architektur automatisch
-- Lädt die aktuelle newt-Binary von GitHub herunter
-- Erzeugt einen versionsspezifischen QML-Patch für `PageSettingsGeneral.qml`
-- Überlässt SetupHelper: Dateiinstallation, Service-Start, D-Bus-Settings, Persistenz
+The setup script:
+- Auto-detects the ARM architecture
+- Downloads the latest newt binary from GitHub
+- Delegates file installation, service start, D-Bus settings and persistence to SetupHelper
 
-### 3. Konfiguration über das Cerbo-Menü
+### 3. Configure via the Cerbo menu
 
-Nach der Installation erscheint unter **Einstellungen → Allgemein → Newt Tunnel** ein neues Menü:
+After installation a new entry **Settings → General → Newt Tunnel** appears:
 
-- **Aktiviert** – Ein/Aus-Schalter
-- **Server-Endpunkt** – z.B. `https://pangolin.example.com`
-- **Tunnel-ID** – aus dem Pangolin-Dashboard
-- **Tunnel-Secret** – aus dem Pangolin-Dashboard (maskiert)
-- **Status** – zeigt Verbindungsstatus live
+- **Enabled** — on/off toggle
+- **Server Endpoint** — e.g. `https://pangolin.example.com`
+- **Tunnel ID** — from the Pangolin dashboard
+- **Tunnel Secret** — from the Pangolin dashboard (masked)
+- **Status** — live connection status
 
-Alternativ direkt per SSH:
+Alternatively configure directly via SSH:
 
 ```bash
 vi /data/conf/newt/newt.conf
 ```
 
-Danach den Control-Daemon neu starten:
+Then restart the control daemon:
 
 ```bash
 svc -t /service/newt-control
 ```
 
-## Verwaltung
+## Management
 
 ```bash
-/data/cerbo-newt/setup    # Interaktives Menü (install / uninstall)
+/data/cerbo-newt/setup    # Interactive menu (install / uninstall)
 ```
 
-Updates werden automatisch vom SetupHelper PackageManager verwaltet,
-sobald das Paket über `gitHubInfo` registriert ist.
+Updates are managed automatically by the SetupHelper PackageManager once the package is registered via `gitHubInfo`.
 
-### Services direkt steuern
+### Control services directly
 
 ```bash
-# newt Tunnel
-svstat /service/newt               # Status & Uptime
-svc -d /service/newt               # Stoppen
-svc -u /service/newt               # Starten
-svc -t /service/newt               # Neu starten
+# newt tunnel
+svstat /service/newt               # Status & uptime
+svc -d /service/newt               # Stop
+svc -u /service/newt               # Start
+svc -t /service/newt               # Restart
 tail -f /var/log/newt/current      # Logs
 
-# D-Bus Daemon
+# D-Bus daemon
 svstat /service/newt-control
 svc -t /service/newt-control
 tail -f /var/log/newt-control/current
 ```
 
-## Dateipfade
+## File Paths
 
-| Pfad | Inhalt |
-|------|--------|
+| Path | Contents |
+|------|----------|
 | `/data/cerbo-newt/newt` | Binary |
-| `/data/cerbo-newt/newt-control.py` | Python D-Bus Daemon |
-| `/data/cerbo-newt/version` | Paketversion (SetupHelper) |
-| `/data/cerbo-newt/binaryVersion` | Installierte newt-Binary-Version |
-| `/data/conf/newt/newt.conf` | Konfiguration (persistent) |
-| `/service/newt` | Symlink – newt Tunnel-Prozess |
-| `/service/newt-control` | Symlink – D-Bus Daemon |
-| `/opt/victronenergy/gui/qml/PageSettingsNewt.qml` | Venus OS GUI-Seite |
-| `/var/log/newt/` | Logs newt |
-| `/var/log/newt-control/` | Logs D-Bus Daemon |
+| `/data/cerbo-newt/newt-control.py` | Python D-Bus daemon |
+| `/data/cerbo-newt/version` | Package version (SetupHelper) |
+| `/data/cerbo-newt/binaryVersion` | Installed newt binary version |
+| `/data/conf/newt/newt.conf` | Configuration (persistent) |
+| `/service/newt` | Symlink — newt tunnel process |
+| `/service/newt-control` | Symlink — D-Bus daemon |
+| `/opt/victronenergy/gui/qml/PageSettingsNewt.qml` | Venus OS GUI settings page |
+| `/var/log/newt/` | newt logs |
+| `/var/log/newt-control/` | D-Bus daemon logs |
 
-## D-Bus Schnittstelle
+## D-Bus Interface
 
-Der Daemon registriert folgende D-Bus Pfade:
+| D-Bus Path | Description |
+|-----------|-------------|
+| `com.victronenergy.newt /State` | Connection state (0–4) |
+| `com.victronenergy.newt /StatusText` | Human-readable status |
+| `com.victronenergy.newt /Version` | Installed binary version |
+| `com.victronenergy.settings /Settings/Services/Newt/Enabled` | Enable/disable |
+| `com.victronenergy.settings /Settings/Services/Newt/Endpoint` | Server URL |
+| `com.victronenergy.settings /Settings/Services/Newt/Id` | Tunnel ID |
+| `com.victronenergy.settings /Settings/Services/Newt/Secret` | Tunnel secret |
 
-| D-Bus Pfad | Beschreibung |
-|-----------|--------------|
-| `com.victronenergy.newt /State` | Zustandscode (0–4) |
-| `com.victronenergy.newt /StatusText` | Lesbarer Status |
-| `com.victronenergy.newt /Version` | Installierte Version |
-| `com.victronenergy.settings /Settings/Services/Newt/Enabled` | Ein/Aus |
-| `com.victronenergy.settings /Settings/Services/Newt/Endpoint` | Server-URL |
-| `com.victronenergy.settings /Settings/Services/Newt/Id` | Tunnel-ID |
-| `com.victronenergy.settings /Settings/Services/Newt/Secret` | Tunnel-Secret |
+## Persistence Across Firmware Updates
 
-## Persistenz über Firmware-Updates
-
-SetupHelper erkennt nach einem Firmware-Update automatisch, dass die installierten Dateien
-(QML-Patch, Services) fehlen, und führt das Setup erneut aus. Konfiguration und Binary bleiben
-unter `/data/cerbo-newt/` und `/data/conf/newt/` erhalten und werden nicht überschrieben.
+SetupHelper automatically detects after a firmware update that installed files (QML patch, services) are missing and re-runs the setup. Configuration and binary under `/data/cerbo-newt/` and `/data/conf/newt/` are preserved and never overwritten.

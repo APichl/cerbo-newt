@@ -1,5 +1,5 @@
-// Newt Tunnel – Einstellungsseite für Venus OS Remote Console & Cerbo-Display
-// Eingebunden über PageSettingsGeneral.qml
+// Newt Tunnel settings page for Venus OS Remote Console & Cerbo display
+// Included via PageSettingsGeneral.qml
 
 import QtQuick 2
 import com.victron.velib 1.0
@@ -14,47 +14,40 @@ MbPage {
 
     model: VisibleItemModel {
 
-        // ── Aktivieren / Deaktivieren ──────────────────────────────────────
         MbSwitch {
             id: enabledSwitch
-            name: qsTr("Aktiviert")
+            name: qsTr("Enabled")
             bind: Utils.path(settingsPfx, "/Enabled")
         }
 
-        // ── Status (nur wenn aktiviert) ────────────────────────────────────
         MbItemValue {
             description: qsTr("Status")
             item.bind: Utils.path(bindPfx, "/StatusText")
             show: enabledSwitch.checked
         }
 
-        // ── Konfigurationsfelder ───────────────────────────────────────────
         MbEditBox {
-            description: qsTr("Server-Endpunkt")
-            helpText: qsTr("z.B. https://pangolin.example.com")
+            description: qsTr("Server Endpoint")
             item.bind: Utils.path(settingsPfx, "/Endpoint")
             maximumLength: 128
             show: enabledSwitch.checked
         }
 
         MbEditBox {
-            description: qsTr("Tunnel-ID")
-            helpText: qsTr("ID aus dem Pangolin-Dashboard")
+            description: qsTr("Tunnel ID")
             item.bind: Utils.path(settingsPfx, "/Id")
             maximumLength: 64
             show: enabledSwitch.checked
         }
 
         MbEditBox {
-            description: qsTr("Tunnel-Secret")
-            helpText: qsTr("Secret aus dem Pangolin-Dashboard")
+            description: qsTr("Tunnel Secret")
             item.bind: Utils.path(settingsPfx, "/Secret")
             maximumLength: 128
             masked: true
             show: enabledSwitch.checked
         }
 
-        // ── Info ───────────────────────────────────────────────────────────
         MbItemValue {
             description: qsTr("Version")
             item.bind: Utils.path(bindPfx, "/Version")
