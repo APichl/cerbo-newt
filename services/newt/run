@@ -2,25 +2,14 @@
 # daemontools run-Skript für newt
 exec 2>&1
 
-CONFIG="/data/conf/newt/newt.conf"
+CONFIG="/data/conf/newt/config.json"
 BINARY="/data/cerbo-newt/newt"
 
 if [ ! -f "$CONFIG" ]; then
-    echo "[newt] Konfiguration fehlt: $CONFIG"
+    echo "[newt] Config fehlt: $CONFIG"
     sleep 10
     exit 1
 fi
 
-. "$CONFIG"
-
-if [ -z "$NEWT_ENDPOINT" ] || [ -z "$NEWT_ID" ] || [ -z "$NEWT_SECRET" ]; then
-    echo "[newt] NEWT_ENDPOINT, NEWT_ID oder NEWT_SECRET nicht gesetzt"
-    sleep 30
-    exit 1
-fi
-
-echo "[newt] Starte → Endpunkt: $NEWT_ENDPOINT  ID: $NEWT_ID"
-exec "$BINARY" \
-    --endpoint "$NEWT_ENDPOINT" \
-    --id       "$NEWT_ID"       \
-    --secret   "$NEWT_SECRET"
+echo "[newt] Starte mit config: $CONFIG"
+exec "$BINARY" -config-file "$CONFIG"

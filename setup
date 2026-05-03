@@ -69,16 +69,12 @@ download_newt_binary() {
 }
 
 create_default_config() {
-    [ -f "${CONFIG_DIR}/newt.conf" ] && return
+    [ -f "${CONFIG_DIR}/config.json" ] && return
     mkdir -p "$CONFIG_DIR"
-    cat > "${CONFIG_DIR}/newt.conf" << 'EOF'
-# newt Konfiguration – wird von newt-control.py aus D-Bus-Einstellungen befüllt.
-NEWT_ENDPOINT=""
-NEWT_ID=""
-NEWT_SECRET=""
-EOF
-    chmod 600 "${CONFIG_DIR}/newt.conf"
-    logMessage "Standardkonfiguration angelegt: ${CONFIG_DIR}/newt.conf"
+    printf '{\n  "endpoint": "",\n  "id": "",\n  "secret": ""\n}\n' \
+        > "${CONFIG_DIR}/config.json"
+    chmod 600 "${CONFIG_DIR}/config.json"
+    logMessage "Standardkonfiguration angelegt: ${CONFIG_DIR}/config.json"
 }
 
 # ── Aktionslogik ──────────────────────────────────────────────────────────────

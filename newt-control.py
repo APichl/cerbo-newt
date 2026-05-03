@@ -4,6 +4,7 @@
 
 import dbus
 import dbus.mainloop.glib
+import json
 import os
 import sys
 import logging
@@ -34,7 +35,7 @@ logging.basicConfig(
 )
 log = logging.getLogger('newt-control')
 
-CONFIG_FILE   = '/data/conf/newt/newt.conf'
+CONFIG_FILE   = '/data/conf/newt/config.json'
 SERVICE_DIR   = '/service/newt'
 VERSION_FILE  = '/data/cerbo-newt/binaryVersion'
 
@@ -119,12 +120,11 @@ class NewtControl:
         nid      = str(self._settings['id']).strip()
         secret   = str(self._settings['secret']).strip()
 
-        # Konfigurationsdatei immer aktuell halten
+        # Konfigurationsdatei immer aktuell halten (JSON für newt -config-file)
         os.makedirs('/data/conf/newt', exist_ok=True)
+        config = {'endpoint': endpoint, 'id': nid, 'secret': secret}
         with open(CONFIG_FILE, 'w') as f:
-            f.write(f'NEWT_ENDPOINT="{endpoint}"\n')
-            f.write(f'NEWT_ID="{nid}"\n')
-            f.write(f'NEWT_SECRET="{secret}"\n')
+            json.dump(config, f, indent=2)
         os.chmod(CONFIG_FILE, 0o600)
 
         if not enabled:

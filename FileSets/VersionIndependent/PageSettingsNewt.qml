@@ -30,22 +30,18 @@ MbPage {
             description: qsTr("Server Endpoint")
             item.bind: Utils.path(settingsPfx, "/Endpoint")
             maximumLength: 128
-            show: enabledSwitch.checked
         }
 
         MbEditBox {
             description: qsTr("Tunnel ID")
             item.bind: Utils.path(settingsPfx, "/Id")
             maximumLength: 64
-            show: enabledSwitch.checked
         }
 
         MbEditBox {
             description: qsTr("Tunnel Secret")
             item.bind: Utils.path(settingsPfx, "/Secret")
             maximumLength: 128
-            masked: true
-            show: enabledSwitch.checked
         }
 
         MbItemValue {

@@ -45,8 +45,6 @@ cerbo-newt/
 
 ## Installation
 
-> Venus OS has no `git` — install via `wget` + ZIP.
-
 ### 1. Install SetupHelper (once, if not already present)
 
 ```bash
@@ -86,7 +84,7 @@ After installation a new entry **Settings → General → Newt Tunnel** appears:
 Alternatively configure directly via SSH:
 
 ```bash
-vi /data/conf/newt/newt.conf
+vi /data/conf/newt/config.json
 ```
 
 Then restart the control daemon:
@@ -127,7 +125,7 @@ tail -f /var/log/newt-control/current
 | `/data/cerbo-newt/newt-control.py` | Python D-Bus daemon |
 | `/data/cerbo-newt/version` | Package version (SetupHelper) |
 | `/data/cerbo-newt/binaryVersion` | Installed newt binary version |
-| `/data/conf/newt/newt.conf` | Configuration (persistent) |
+| `/data/conf/newt/config.json` | Configuration in newt JSON format (persistent) |
 | `/service/newt` | Symlink — newt tunnel process |
 | `/service/newt-control` | Symlink — D-Bus daemon |
 | `/opt/victronenergy/gui/qml/PageSettingsNewt.qml` | Venus OS GUI settings page |
